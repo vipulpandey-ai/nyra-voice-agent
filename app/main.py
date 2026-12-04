@@ -301,6 +301,18 @@ async def ws_call(ws: WebSocket):
                     f"{', '.join(hits)}. Immediately correct yourself to the caller, in their language: approval, "
                     "rate and timeline are decided only by the lender and nobody can guarantee them. Then continue.")}]},
                     turn_complete=True)
+            if guardrails.claimed_send(text) and not call.get("wa_sent") and not call.get("request_docs_done") \
+                    and state.get("action_checks", 0) < 2:
+                state["action_checks"] = state.get("action_checks", 0) + 1
+                state["just_corrected"] = True
+                g = {"time": _ts(), "type": "action_check", "call_id": call["call_id"],
+                     "text": "Nyra said she sent a message but no WhatsApp tool ran - forced the real action"}
+                crm.guardrail_events.insert(0, g)
+                await send({"type": "guardrail", "text": g["text"]})
+                await session.send_client_content(turns={"role": "user", "parts": [{"text": (
+                    "[SYSTEM CHECK - not the caller] You told the caller you sent something, but you did not call "
+                    "send_whatsapp. Call the right tools now (create_prospect_lead first if this is a new prospect, "
+                    "then send_whatsapp). Do not mention this check to the caller.")}]}, turn_complete=True)
             if sc["mode"] == "sales" and not state["disclosure_checked"]:
                 state["disclosure_checked"] = True
                 ok = guardrails.has_disclosure(text)

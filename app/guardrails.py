@@ -112,3 +112,13 @@ def has_disclosure(text: str) -> bool:
     recorded = any(w in low for w in ("record", "रिकॉर्ड", "रेकॉर्ड", "રેકોર્ડ"))
     ai = any(re.search(p, low) for p in DISCLOSURE_HINTS)
     return ai and recorded
+
+
+# Nyra must never claim an action she did not perform with a tool.
+CLAIMED_SEND = r"(mokl|bhej|send|sent|pathav|पाठव|भेज|મોકલ|পাঠা)"
+SEND_OBJECT = r"(link|guide|लिंक|લિંક|লিংক|brochure|statement)"
+
+
+def claimed_send(text: str) -> bool:
+    low = text.lower()
+    return bool(re.search(CLAIMED_SEND, low) and re.search(SEND_OBJECT, low))

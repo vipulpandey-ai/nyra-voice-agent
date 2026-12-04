@@ -205,6 +205,7 @@ def execute(crm: CRM, call: dict, name: str, args: dict[str, Any]) -> tuple[dict
                "text": WA_TEXT["document_upload_link"], "context": ", ".join(f["pending_documents"]) +
                f" for {f['customer']} ({f['file_id']})", "call_id": cid}
         crm.whatsapp.insert(0, msg)
+        call["request_docs_done"] = True
         f["stage"] = "Documents requested from partner"
         f["updated"] = "just now"
         ev += [{"type": "whatsapp", "message": msg},
