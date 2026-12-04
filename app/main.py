@@ -280,7 +280,16 @@ async def ws_call(ws: WebSocket):
 
         async def guard_agent(text: str):
             hits = guardrails.scan_agent_speech(text)
+            # Never re-check the reply that answers our own correction, and cap corrections per call,
+            # so a borderline phrase can't trap Nyra in a correction loop.
+            if state.get("just_corrected"):
+                state["just_corrected"] = False
+                hits = []
+            if hits and state.get("corrections", 0) >= 2:
+                hits = []
             if hits:
+                state["corrections"] = state.get("corrections", 0) + 1
+                state["just_corrected"] = True
                 g = {"time": _ts(), "type": "forbidden_phrase", "call_id": call["call_id"],
                      "text": f"Blocked claim detected ({', '.join(hits)}): \"{text[:120]}\" - correction issued"}
                 crm.guardrail_events.insert(0, g)

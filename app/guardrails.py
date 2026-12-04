@@ -27,6 +27,12 @@ FORBIDDEN = [
     (r"no\s+(credit|cibil)\s+check", "Misleading credit-check claim"),
 ]
 
+# Negation words in English, romanised Hindi/Marathi/Gujarati/Bengali and native scripts. A sentence that
+# says "we do NOT guarantee approval" is the correct answer and must not be flagged.
+NEGATION = (r"(\bno one\b|\bnobody\b|\bcannot\b|can'?t|\bcan not\b|\bnot\b|\bnever\b|\bno\b|don'?t|"
+            r"\bnahi\b|\bnahin\b|\bnai\b|\bnathi\b|\bna\b|\bnaa\b|\bnaka\b|\bnako\b|\bnaahi\b|\bnei\b|"
+            r"\bkoi bhi\b|\bkoni\b|\bkoi\b|नहीं|नही|नाही|नको|કોઈ|નથી|ના|ન |নেই|না)")
+
 OPT_OUT = [
     r"(don'?t|do not|never)\s+call", r"call\s+mat\s+kar", r"phone\s+mat\s+kar", r"band\s+karo",
     r"remove\s+my\s+number", r"not\s+interested.*(call|again)", r"फोन\s+मत", r"कॉल\s+मत",
@@ -90,8 +96,7 @@ def scan_agent_speech(text: str) -> list[str]:
     for pat, label in FORBIDDEN:
         if re.search(pat, low):
             # Allow the correct statement "nobody can guarantee approval".
-            if label.startswith("Approval") and re.search(
-                    r"(no one|nobody|cannot|can't|can not|koi bhi|nahi de sakt|नहीं|नाही|નથી)", low):
+            if label.startswith("Approval") and re.search(NEGATION, low):
                 continue
             hits.append(label)
     return sorted(set(hits))
