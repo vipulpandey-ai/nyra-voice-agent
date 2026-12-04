@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nyra - multilingual voice agent for loan partners</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">N</span><div><b>Nyra</b><small>Gemini Live voice agent for loan partners</small></div></div>
+  <nav><a class="active" href="/">Live call</a><a href="/dashboard">Operations dashboard</a></nav>
+</header>
+
+<main class="grid">
+  <!-- Call panel -->
+  <section class="card call">
+    <h2>1 · Talk to Nyra</h2>
+    <label class="lbl" for="scenario">Choose a call</label>
+    <select id="scenario"></select>
+    <p class="hint" id="scHint"></p>
+
+    <div id="preflight" class="preflight hidden"></div>
+
+    <div class="orbwrap">
+      <button id="callBtn" class="orb" aria-label="Start call"><span id="orbIcon">📞</span></button>
+      <div id="status" class="status">Tap to start the call · allow microphone</div>
+    </div>
+
+    <div class="tips">
+      <b>Try:</b> speak Gujarati, Marathi, Hindi or a mix · interrupt Nyra mid-sentence · ask
+      <i>"approval guarantee doge?"</i> · say <i>"mujhe human se baat karni hai"</i>
+    </div>
+
+    <div class="transcript" id="transcript" aria-live="polite"></div>
+    <form id="typeForm" class="typeform">
+      <input id="typeIn" placeholder="No mic? Type to Nyra here…" autocomplete="off">
+      <button>Send</button>
+    </form>
+  </section>
+
+  <!-- WhatsApp simulator -->
+  <section class="card phone-col">
+    <h2>2 · Partner's WhatsApp</h2>
+    <div class="phone">
+      <div class="phone-top"><span class="dot"></span>Partner line · WhatsApp</div>
+      <div class="wa" id="wa"><p class="empty">Messages Nyra sends during the call appear here.</p></div>
+    </div>
+  </section>
+
+  <!-- Behind the call -->
+  <section class="card events-col">
+    <h2>3 · Behind the call</h2>
+    <p class="hint">Tool calls into the CRM, WhatsApp and ticketing, plus compliance guardrails, in real time.</p>
+    <div class="events" id="events"><p class="empty">Waiting for the call…</p></div>
+    <div id="summary" class="summary hidden"></div>
+  </section>
+</main>
+
+<footer class="foot">Prototype with fictional demo data · Built on Gemini Live API (native audio) + Gemini function calling ·
+  <a href="/dashboard">See impact dashboard →</a></footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

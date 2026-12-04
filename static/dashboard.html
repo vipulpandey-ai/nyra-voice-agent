@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nyra - operations dashboard</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">N</span><div><b>Nyra</b><small>Operations & impact dashboard</small></div></div>
+  <nav><a href="/">Live call</a><a class="active" href="/dashboard">Operations dashboard</a></nav>
+</header>
+<div class="dash">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+    <p class="hint">Updates every 3 seconds. Live demo calls are added to simulated pilot data (fictional).</p>
+    <button class="btn" id="reset">Reset demo data</button>
+  </div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="two">
+    <div class="card">
+      <h2>Outbound sales: conversion lift vs RM baseline</h2>
+      <div id="lift"></div>
+    </div>
+    <div class="card">
+      <h2>Calls by language (live demo)</h2>
+      <div id="langs"><p class="empty">No completed calls yet.</p></div>
+    </div>
+  </div>
+
+  <div class="two">
+    <div class="card"><h2>Prospects created by Nyra</h2><div id="prospects"></div></div>
+    <div class="card"><h2>Compliance guardrail log</h2><div id="guards"></div></div>
+  </div>
+  <div class="two">
+    <div class="card"><h2>Recent calls & Gemini summaries</h2><div id="calls"></div></div>
+    <div class="card"><h2>RM handoffs & tickets</h2><div id="handoffs"></div></div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const bar = (name, v, max, color, label) =>
+  `<div class="bar"><span class="name">${name}</span><span class="track"><span class="fill" style="display:block;width:${max ? Math.max(2, v / max * 100) : 0}%;background:${color}"></span></span><span class="val">${label ?? v}</span></div>`;
+
+async function refresh() {
+  const s = await (await fetch('/api/state')).json(), m = s.metrics, c = m.conversion;
+  const k = [
+    [m.calls_completed, 'Calls handled by Nyra'], [m.prospects_created, 'Prospects created'],
+    [m.hot_prospects, 'HOT prospects'], [m.whatsapp_sent, 'WhatsApp actions'],
+    [m.handoffs, 'Handoffs to RM'], [m.guardrail_interventions, 'Guardrail interventions'],
+    [m.blocked_outbound, 'Outbound calls blocked'], [m.rm_minutes_saved, 'RM minutes saved (est.)']];
+  $('kpis').innerHTML = k.map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+
+  const max = Math.max(c.rm_baseline_rate, c.nyra_rate);
+  $('lift').innerHTML =
+    `<div class="lift">+${c.lift_pct}%</div><p class="hint">conversion lift of Nyra outbound calls over the RM-dialled baseline</p>` +
+    bar('RM baseline', c.rm_baseline_rate, max, '#9aa0a6', c.rm_baseline_rate + '%') +
+    bar('Nyra', c.nyra_rate, max, '#188038', c.nyra_rate + '%') +
+    `<p class="hint">RM: ${c.rm_conversions}/${c.rm_calls} calls · Nyra: ${c.nyra_conversions}/${c.nyra_calls} calls (incl. ${c.live_outbound_calls} live demo calls, ${c.live_conversions} converted).<br>
+     Conversion = partner shares a lead, books a meeting or commits to log files this week. ${esc(c.note)}</p>`;
+
+  const L = m.by_language, lm = Math.max(1, ...Object.values(L));
+  $('langs').innerHTML = Object.keys(L).length ? Object.entries(L).map(([n, v]) => bar(esc(n), v, lm, '#1a73e8')).join('') : '<p class="empty">No completed calls yet.</p>';
+
+  $('prospects').innerHTML = s.prospects.length ? `<table><tr><th>ID</th><th>Name / city</th><th>Lang</th><th>Grade</th><th>Routing</th></tr>` +
+    s.prospects.map(p => `<tr><td>${p.prospect_id}</td><td>${esc(p.name)}<br><small>${esc(p.city)}</small></td><td>${esc(p.language)}</td><td><span class="pill ${p.grade}">${p.grade}</span></td><td><small>${esc(p.routing)}</small></td></tr>`).join('') + '</table>'
+    : '<p class="empty">Start an onboarding call to create one.</p>';
+
+  $('guards').innerHTML = s.guardrail_events.length ? `<table><tr><th>Time</th><th>Event</th></tr>` +
+    s.guardrail_events.map(g => `<tr><td>${g.time}</td><td>${esc(g.text)}</td></tr>`).join('') + '</table>'
+    : '<p class="empty">No interventions yet. Try the DND outbound call, or ask Nyra for an approval guarantee.</p>';
+
+  const calls = s.calls.slice().reverse();
+  $('calls').innerHTML = calls.length ? `<table><tr><th>Call</th><th>Type</th><th>Summary</th></tr>` +
+    calls.map(x => `<tr><td>${x.call_id}<br><small>${x.started} · ${x.duration_sec ?? '…'}s</small></td><td>${x.mode}${x.outcome ? '<br><small>' + esc(x.outcome) + '</small>' : ''}</td><td><small>${esc(x.summary?.summary || (x.ended ? '' : 'in progress…'))}</small></td></tr>`).join('') + '</table>'
+    : '<p class="empty">No calls yet.</p>';
+
+  const h = s.handoffs.map(x => `<tr><td>${x.time}</td><td>RM handoff · ${esc(x.reason)}</td><td><small>${esc(x.summary)}</small></td></tr>`)
+    .concat(s.tickets.map(t => `<tr><td>${t.created}</td><td>Ticket ${t.ticket_id} · ${esc(t.category)}</td><td><small>${esc(t.description)}</small></td></tr>`));
+  $('handoffs').innerHTML = h.length ? `<table><tr><th>Time</th><th>Type</th><th>Detail</th></tr>${h.join('')}</table>` : '<p class="empty">None yet.</p>';
+}
+$('reset').onclick = async () => { await fetch('/api/reset', { method: 'POST' }); refresh(); };
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>
