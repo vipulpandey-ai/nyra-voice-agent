@@ -98,6 +98,7 @@ class CRM:
         self.files = copy.deepcopy(SEED_FILES)
         self.payouts = copy.deepcopy(SEED_PAYOUTS)
         self.prospects: list[dict] = []
+        self.loan_leads: list[dict] = []
         self.tickets: list[dict] = []
         self.handoffs: list[dict] = []
         self.whatsapp: list[dict] = []
@@ -151,6 +152,8 @@ class CRM:
             "by_language": langs,
             "avg_call_sec": round(avg_sec),
             "prospects_created": len(self.prospects),
+            "loan_leads": len(self.loan_leads),
+            "loan_lead_value": sum(int(l.get("amount") or 0) for l in self.loan_leads),
             "hot_prospects": sum(1 for p in self.prospects if p["grade"] == "HOT"),
             "whatsapp_sent": len(self.whatsapp),
             "tickets": len(self.tickets),
@@ -174,6 +177,7 @@ class CRM:
             "partners": list(self.partners.values()),
             "files": list(self.files.values()),
             "prospects": self.prospects,
+            "loan_leads": self.loan_leads,
             "tickets": self.tickets,
             "handoffs": self.handoffs,
             "whatsapp": self.whatsapp[:50],

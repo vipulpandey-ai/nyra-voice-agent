@@ -108,9 +108,14 @@ async function startMic() {
       if (acc >= ratio) { acc -= ratio; pending.push(input[i]); }
     }
     if (pending.length >= 640 && ws && ws.readyState === 1) { // 40 ms
+      // Echo guard: while Nyra is talking, speaker echo is quieter than a person barging in.
+      let e = 0; for (let i = 0; i < pending.length; i++) e += pending[i] * pending[i];
+      const rms = Math.sqrt(e / pending.length);
+      const nyraTalking = sources.length > 0;
+      const gate = nyraTalking && rms < 0.045;
       const out = new Int16Array(pending.length);
       for (let i = 0; i < pending.length; i++) {
-        const s = Math.max(-1, Math.min(1, pending[i])); out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        const s = gate ? 0 : Math.max(-1, Math.min(1, pending[i])); out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
       }
       ws.send(out.buffer); pending = [];
     }

@@ -30,7 +30,8 @@
   </div>
 
   <div class="two">
-    <div class="card"><h2>Prospects created by Nyra</h2><div id="prospects"></div></div>
+    <div class="card"><h2>Prospects created by Nyra</h2><div id="prospects"></div>
+      <h2 style="margin-top:14px">Loan leads captured by Nyra</h2><div id="loanleads"></div></div>
     <div class="card"><h2>Compliance guardrail log</h2><div id="guards"></div></div>
   </div>
   <div class="two">
@@ -48,7 +49,8 @@ async function refresh() {
   const s = await (await fetch('/api/state')).json(), m = s.metrics, c = m.conversion;
   const k = [
     [m.calls_completed, 'Calls handled by Nyra'], [m.prospects_created, 'Prospects created'],
-    [m.hot_prospects, 'HOT prospects'], [m.whatsapp_sent, 'WhatsApp actions'],
+    [m.hot_prospects, 'HOT prospects'], [m.loan_leads, 'Loan leads captured'],
+    ['₹' + (m.loan_lead_value / 100000).toFixed(1) + 'L', 'Loan value in leads'], [m.whatsapp_sent, 'WhatsApp actions'],
     [m.handoffs, 'Handoffs to RM'], [m.guardrail_interventions, 'Guardrail interventions'],
     [m.blocked_outbound, 'Outbound calls blocked'], [m.rm_minutes_saved, 'RM minutes saved (est.)']];
   $('kpis').innerHTML = k.map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
@@ -67,6 +69,10 @@ async function refresh() {
   $('prospects').innerHTML = s.prospects.length ? `<table><tr><th>ID</th><th>Name / city</th><th>Lang</th><th>Grade</th><th>Routing</th></tr>` +
     s.prospects.map(p => `<tr><td>${p.prospect_id}</td><td>${esc(p.name)}<br><small>${esc(p.city)}</small></td><td>${esc(p.language)}</td><td><span class="pill ${p.grade}">${p.grade}</span></td><td><small>${esc(p.routing)}</small></td></tr>`).join('') + '</table>'
     : '<p class="empty">Start an onboarding call to create one.</p>';
+
+  $('loanleads').innerHTML = (s.loan_leads || []).length ? `<table><tr><th>ID</th><th>Customer</th><th>Product</th><th>Amount</th><th>Status</th></tr>` +
+    s.loan_leads.map(l => `<tr><td>${l.lead_id}</td><td>${esc(l.customer_name)}<br><small>${esc(l.city || '')}</small></td><td>${esc(String(l.product).replace(/_/g, ' '))}</td><td>₹${Number(l.amount || 0).toLocaleString('en-IN')}</td><td><small>${esc(l.status)}</small></td></tr>`).join('') + '</table>'
+    : '<p class="empty">Ask Nyra about a loan to create one.</p>';
 
   $('guards').innerHTML = s.guardrail_events.length ? `<table><tr><th>Time</th><th>Event</th></tr>` +
     s.guardrail_events.map(g => `<tr><td>${g.time}</td><td>${esc(g.text)}</td></tr>`).join('') + '</table>'
