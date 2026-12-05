@@ -115,10 +115,18 @@ def has_disclosure(text: str) -> bool:
 
 
 # Nyra must never claim an action she did not perform with a tool.
-CLAIMED_SEND = r"(mokl|bhej|send|sent|pathav|पाठव|भेज|મોકલ|পাঠা)"
-SEND_OBJECT = r"(link|guide|लिंक|લિંક|লিংক|brochure|statement)"
+# Past-tense "I have sent" forms only; offers ("shall I send?", "I can send") are not claims.
+CLAIMED_SEND = (r"(\bsent\b|have sent|i've sent|bhej (di|diya|diye|chuk)|भेज (दी|दिया|दिए|चुक)|"
+                r"mokli (didh|chhe|che|aapi|di\b)|mokalyo|मोकली (दी|छे)|મોકલી (દીધ|છે|આપી)|મોકલ્યો|મોકલ્યા|"
+                r"pathavl|pathavle|पाठवल|पाठवले|pathiyechi|পাঠিয়েছি|পাঠালাম)")
+SEND_OBJECT = r"(link|guide|लिंक|લિંક|লিংক|brochure|statement|ब्रोशर|गाइड|ગાઇડ)"
+NOT_A_CLAIM = (r"(\?|\bcan\b|\bcould\b|\bshall\b|\bshould\b|\bwill\b|sakt|sakun|shak|shaku|"
+               r"सकत|सकूं|શક|शक|पाठवू|पाठवते|bhejun|bhejti|bhejungi|mokalu|મોકલું|મોકલીશ)")
 
 
 def claimed_send(text: str) -> bool:
-    low = text.lower()
-    return bool(re.search(CLAIMED_SEND, low) and re.search(SEND_OBJECT, low))
+    for sentence in re.split(r"(?<=[.!?।])\s+", text):
+        low = sentence.lower()
+        if re.search(CLAIMED_SEND, low) and re.search(SEND_OBJECT, low) and not re.search(NOT_A_CLAIM, low):
+            return True
+    return False

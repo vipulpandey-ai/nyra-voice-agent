@@ -24,9 +24,11 @@ WA_TEMPLATES = ["signup_link", "udyam_guide", "document_upload_link", "payout_st
 DECL: dict[str, dict] = {
     "get_policy_answer": {
         "name": "get_policy_answer",
-        "description": "Look up the official policy text before answering any question about registration, "
-                       "products, documents, payouts, approvals or the platform's advantages. Never answer "
-                       "policy questions from memory.",
+        "description": "Look up the knowledge base before answering any question about the platform (registration, "
+                       "products, payouts, approvals) or about lending in India in general: loan types, indicative "
+                       "interest-rate ranges, documents, loan process, eligibility, credit score, EMI, charges and "
+                       "prepayment, RBI digital lending rules, DSA conduct and fraud red flags. Never answer these "
+                       "from memory. You may call it more than once for different topics.",
         "parameters": _obj({"topic": E("Policy topic", list(knowledge.KB.keys()))}, ["topic"]),
     },
     "lookup_partner": {

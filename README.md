@@ -51,8 +51,10 @@ Post-call: Gemini 2.5 Flash-Lite → JSON summary (language, code-switching, sen
   for quick barge-in.
 * **Per-call tool sets:** each call type exposes only the tools it needs (`app/tools.py`), so a sales call cannot
   touch file data and a prospect call cannot see partner records.
-* **Grounding:** policy answers come only from `get_policy_answer` (`app/knowledge.py`). In production this is a
-  Vertex AI Search data store over the real policy documents.
+* **Grounding:** answers come only from `get_policy_answer` (`app/knowledge.py`): platform policy plus an Indian
+  lending knowledge base (loan types, indicative rate ranges, documents, loan process, eligibility, credit score, EMI,
+  charges and prepayment, RBI digital-lending rules, DSA conduct, fraud red flags). Rates are always presented as
+  indicative. In production this becomes a Vertex AI Search data store over the real policy documents.
 * **Compliance guardrails** (`app/guardrails.py`):
   * outbound pre-flight: consent on record, DND registry, opt-out list, calling window (`CALL_WINDOW`);
   * live monitor on Nyra's own speech for forbidden claims (guaranteed approval, certain approval, rate promises,

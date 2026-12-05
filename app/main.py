@@ -97,7 +97,11 @@ def live_targets() -> list[tuple[str, str | None]]:
     return base
 
 
-TEXT_MODEL = os.getenv("TEXT_MODEL") or ("gemini-2.5-flash-lite" if use_vertex() else "gemini-3.1-flash-lite")
+# Post-call summary model: tried in order until one works, then remembered.
+_TEXT_TARGETS = ([(os.getenv("TEXT_MODEL"), os.getenv("VERTEX_LOCATION", "global"))] if os.getenv("TEXT_MODEL") else []) + [
+    ("gemini-3.1-flash-lite", "global"), ("gemini-3.5-flash-lite", "global"), ("gemini-3.1-flash-lite-preview", "global"),
+    ("gemini-2.5-flash", "global"), ("gemini-2.5-flash", "us-central1"), ("gemini-2.0-flash-001", "us-central1")]
+_good_text: tuple[str, str] | None = None
 
 
 # ----------------------------------------------------------------- pages/api
@@ -114,7 +118,8 @@ async def dashboard():
 @app.get("/api/health")
 async def health():
     return {"ok": True, "backend": "vertex-ai" if use_vertex() else "gemini-api-key",
-            "project": _project() if use_vertex() else None, "last_good_live_model": _good_target}
+            "project": _project() if use_vertex() else None, "last_good_live_model": _good_target,
+            "last_good_summary_model": _good_text}
 
 
 @app.get("/api/scenarios")
@@ -177,14 +182,21 @@ async def summarise(call: dict) -> dict | None:
     text = "\n".join(f"{t['who']}: {t['text']}" for t in call["transcript"] if t["text"].strip())
     if not text:
         return None
-    try:
-        resp = await asyncio.wait_for(client().aio.models.generate_content(
-            model=TEXT_MODEL, contents=prompts.SUMMARY_PROMPT.format(transcript=text[:20000]),
-            config={"response_mime_type": "application/json", "temperature": 0.2}), timeout=25)
-        return json.loads(resp.text)
-    except Exception as e:  # summary is best-effort
-        log.warning("summary failed: %s", e)
-        return None
+    global _good_text
+    targets = ([_good_text] if _good_text else []) + [t for t in _TEXT_TARGETS if t != _good_text]
+    for model, loc in targets:
+        try:
+            resp = await asyncio.wait_for(client(loc).aio.models.generate_content(
+                model=model, contents=prompts.SUMMARY_PROMPT.format(transcript=text[:20000]),
+                config={"response_mime_type": "application/json", "temperature": 0.2}), timeout=25)
+            _good_text = (model, loc)
+            data = json.loads(resp.text)
+            if isinstance(data, list):
+                data = data[0] if data else {}
+            return data
+        except Exception as e:  # summary is best-effort; try the next model
+            log.warning("summary failed with %s @ %s: %s", model, loc, str(e)[:160])
+    return None
 
 
 @app.websocket("/ws/call")
