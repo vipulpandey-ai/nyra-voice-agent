@@ -240,6 +240,20 @@ def execute(crm: CRM, call: dict, name: str, args: dict[str, Any]) -> tuple[dict
     ev: list[dict] = []
     if name not in MODE_TOOLS.get(call["mode"], []):
         return {"error": f"Tool {name} is not available in this call."}, ev
+    # Same tool with the same arguments twice in one call: return the earlier result instead of acting again.
+    key = name + "|" + repr(sorted((k, str(v)) for k, v in args.items()))
+    cache = call.setdefault("tool_cache", {})
+    if key in cache:
+        return {**cache[key], "note": "Already done earlier in this call. Do not repeat what you said; move on."}, ev
+    result, ev = _execute(crm, call, name, args)
+    if "error" not in result:
+        cache[key] = result
+    return result, ev
+
+
+def _execute(crm: CRM, call: dict, name: str, args: dict[str, Any]) -> tuple[dict, list[dict]]:
+    cid = call["call_id"]
+    ev: list[dict] = []
 
     if name == "get_policy_answer":
         return {"policy": knowledge.lookup(args.get("topic", ""))}, ev
@@ -338,7 +352,6 @@ def execute(crm: CRM, call: dict, name: str, args: dict[str, Any]) -> tuple[dict
         lid = crm.next_id("LL")
         rec = {"lead_id": lid, "created": _ts(), "call_id": cid, "status": "Docs requested", **args}
         crm.loan_leads.insert(0, rec)
-        from . import knowledge
         docs = knowledge.lookup(DOCS_TOPIC.get(args.get("product"), "documents_personal_loan"))
         sent = call.setdefault("wa_sent", [])
         msg = {"time": _ts(), "to": args.get("sourced_by") if args.get("sourced_by") not in (None, "", "self")

@@ -162,7 +162,7 @@ def live_config(scenario: str) -> dict:
                 "start_of_speech_sensitivity": "START_SENSITIVITY_HIGH",
                 "end_of_speech_sensitivity": "END_SENSITIVITY_LOW",
                 "prefix_padding_ms": 40,
-                "silence_duration_ms": 600,
+                "silence_duration_ms": 1000,
             }
         },
     }
