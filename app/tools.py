@@ -111,7 +111,21 @@ DECL: dict[str, dict] = {
             "existing_emis": I("Total current EMIs per month, Rs (0 if none)"),
             "credit_score_band": E("Approximate credit score", ["750_plus", "650_749", "below_650", "unknown"]),
             "requested_amount": I("Amount the customer wants, Rs, if said"),
+            "worst_dpd_last_12_months": I("Worst days-past-due in the last 12 months (0 if always on time)"),
+            "dpd_90_plus_last_24_months": B("Any 90+ days late payment in the last 24 months"),
+            "current_overdue_amount": I("Amount currently overdue on any loan or card, Rs (0 if none)"),
+            "settled_or_written_off": B("Any loan settled or written off in the last 3 years"),
+            "enquiries_last_3_months": I("Number of loan or card applications in the last 3 months"),
+            "bounces_last_6_months": I("EMI or cheque bounces in the bank statement in the last 6 months"),
+            "business_vintage_years": I("Years in business (self-employed)"),
         }, ["product", "monthly_income", "employment_type"]),
+    },
+    "calculate_emi": {
+        "name": "calculate_emi",
+        "description": "Calculate the exact EMI, total interest and total payable for a loan amount, annual "
+                       "interest rate and tenure. Use it whenever the caller asks about EMI for a specific amount.",
+        "parameters": _obj({"amount": I("Loan amount, Rs"), "annual_rate": {"type": "NUMBER", "description": "Annual rate %"},
+                            "tenure_months": I("Tenure in months")}, ["amount", "annual_rate", "tenure_months"]),
     },
     "create_customer_lead": {
         "name": "create_customer_lead",
@@ -156,7 +170,7 @@ DECL: dict[str, dict] = {
     },
 }
 
-LOAN = ["check_indicative_eligibility", "create_customer_lead"]
+LOAN = ["check_indicative_eligibility", "calculate_emi", "create_customer_lead"]
 MODE_TOOLS = {
     "onboarding": ["get_policy_answer", "create_prospect_lead", "send_whatsapp", *LOAN, "handoff_to_rm"],
     "service": ["get_policy_answer", "lookup_partner", "get_file_status", "request_documents",
@@ -176,10 +190,37 @@ RATE_GRID = {
 }
 TENURE = {"personal_loan": 60, "business_loan": 36, "home_loan": 240, "loan_against_property": 120,
           "gold_loan": 12, "vehicle_loan": 60}
-CAP = {"personal_loan": 4_000_000, "business_loan": 5_000_000}
+# Product ceilings so the indicative figure stays realistic (vehicle and gold loans are limited by the asset).
+CAP = {"personal_loan": 4_000_000, "business_loan": 5_000_000, "vehicle_loan": 2_500_000,
+       "home_loan": 50_000_000, "loan_against_property": 50_000_000}
 DOCS_TOPIC = {"personal_loan": "documents_personal_loan", "business_loan": "documents_business_loan",
               "home_loan": "documents_home_loan", "loan_against_property": "documents_lap",
               "gold_loan": "gold_loan", "vehicle_loan": "documents_personal_loan"}
+
+
+def inr(n: float) -> str:
+    """Indian digit grouping: 6590000 -> 65,90,000"""
+    n = int(round(n)); s = str(abs(n))
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:]); head = head[:-2]
+        if head: parts.insert(0, head)
+        s = ",".join(parts) + "," + tail
+    return ("-" if n < 0 else "") + s
+
+
+def say_amount(n: float) -> str:
+    """Spoken form in lakh/crore, e.g. 6590000 -> '65.9 lakh rupees (Rs 65,90,000)'"""
+    n = float(n)
+    if n >= 1e7:
+        v = f"{n / 1e7:.2f}".rstrip("0").rstrip("."); w = f"{v} crore"
+    elif n >= 1e5:
+        v = f"{n / 1e5:.1f}".rstrip("0").rstrip("."); w = f"{v} lakh"
+    else:
+        w = f"{inr(n)}"
+    return f"{w} rupees (Rs {inr(n)})"
 
 
 def _emi_to_principal(emi: float, annual_rate: float, months: int) -> float:
@@ -187,34 +228,108 @@ def _emi_to_principal(emi: float, annual_rate: float, months: int) -> float:
     return emi * ((1 + r) ** months - 1) / (r * (1 + r) ** months)
 
 
+def _emi(principal: float, annual_rate: float, months: int) -> float:
+    r = annual_rate / 1200
+    return principal * r * (1 + r) ** months / ((1 + r) ** months - 1)
+
+
+def credit_screen(args: dict) -> dict:
+    """Typical lender credit norms. Returns decision clear / caution / likely_decline with reasons and advice."""
+    product = args.get("product", "personal_loan")
+    unsecured = product in ("personal_loan", "business_loan")
+    hard, soft, advice = [], [], []
+    dpd = int(args.get("worst_dpd_last_12_months") or 0)
+    overdue = int(args.get("current_overdue_amount") or 0)
+    enq = int(args.get("enquiries_last_3_months") or 0)
+    bounces = int(args.get("bounces_last_6_months") or 0)
+    vintage = args.get("business_vintage_years")
+    if args.get("settled_or_written_off"):
+        hard.append("a settled or written-off loan in the last 3 years")
+        advice.append("Close it fully, take a no-dues letter and get the bureau updated before applying")
+    if args.get("dpd_90_plus_last_24_months"):
+        (hard if unsecured else soft).append("a 90+ days late payment in the last 2 years")
+    if dpd >= 30:
+        (hard if unsecured and dpd >= 60 else soft).append(f"{dpd} days late payment in the last 12 months")
+        advice.append("Keep the next 6-12 EMIs on time; a secured loan may be easier now")
+    elif 0 < dpd < 30:
+        soft.append("minor EMI delays in the last year (usually tolerated)")
+    if overdue > 5000:
+        hard.append(f"Rs {inr(overdue)} currently overdue")
+        advice.append("Clear the overdue first and keep the payment proof")
+    elif overdue > 0:
+        soft.append("a small current overdue")
+        advice.append("Pay it and keep the receipt for login")
+    if enq > 4:
+        soft.append(f"{enq} loan enquiries in 3 months")
+        advice.append("Avoid more applications; one platform login checks many lenders without extra enquiries")
+    if bounces > 2:
+        (hard if unsecured else soft).append(f"{bounces} bounces in the last 6 months")
+    elif bounces > 0:
+        soft.append("a bounce in the bank statement")
+    if args.get("employment_type") == "self_employed" and vintage is not None and int(vintage) < 2:
+        (hard if unsecured else soft).append("business vintage under 2 years")
+    if args.get("credit_score_band") == "below_650" and unsecured:
+        soft.append("credit score below 650")
+    decision = "likely_decline" if hard else ("caution" if soft else "clear")
+    return {"decision": decision, "reasons": hard + soft,
+            "advice": ". ".join(dict.fromkeys(advice)) or "Keep documents genuine and complete for the best chance."}
+
+
 def eligibility(args: dict) -> dict:
     product = args.get("product", "personal_loan")
     band = args.get("credit_score_band") or "unknown"
     income = max(0, int(args.get("monthly_income") or 0))
     emis = max(0, int(args.get("existing_emis") or 0))
+    req = int(args.get("requested_amount") or 0)
     salaried = args.get("employment_type", "salaried") == "salaried"
     lo, hi = RATE_GRID.get(product, RATE_GRID["personal_loan"]).get(band, (10, 24))
     months = TENURE.get(product, 60)
     foir = (0.6 if income >= 100_000 else 0.5) if salaried else 0.55
     emi_cap = max(0, income * foir - emis)
-    mid = (lo + hi) / 2
+    mid = round((lo + hi) / 2, 1)
     amount = _emi_to_principal(emi_cap, mid, months) if emi_cap else 0
+    capped = product in CAP and amount > CAP[product]
     if product in CAP:
         amount = min(amount, CAP[product])
-    amount = int(round(amount / 10_000) * 10_000)
-    out = {"indicative_rate_range": f"{lo}% to {hi}% a year", "tenure_months": months,
-           "max_affordable_emi": int(emi_cap), "indicative_max_amount": amount,
-           "note": "Indicative only, based on what the caller said; the lender decides after documents and credit check."}
-    if product == "gold_loan":
-        out["indicative_max_amount"] = None
-        out["note"] = "Gold loan amount depends on gold weight and purity: about 75% to 85% of gold value (RBI LTV caps)."
-    if product in ("home_loan", "loan_against_property"):
-        out["note"] += " Also limited by property value (home loan up to 75-90% LTV, LAP about 50-70%)."
     if band == "below_650" and product in ("personal_loan", "business_loan"):
-        out["caution"] = "Unsecured approval is difficult below about 650; suggest a secured option or improving the score."
-    req = args.get("requested_amount")
-    if req and amount and int(req) > amount:
-        out["gap"] = f"Requested amount is above the indicative eligibility; suggest a lower amount, longer tenure or a co-applicant."
+        amount *= 0.5  # weaker profiles get smaller unsecured limits
+    amount = int(amount // 50_000 * 50_000)
+    out = {"rate_range_say": f"about {lo} to {hi} percent a year (indicative)", "tenure_months": months,
+           "max_eligible_say": say_amount(amount) if amount else "not enough repayment capacity right now",
+           "max_eligible_rupees": amount}
+    if req:
+        fits = req <= amount
+        out["requested_say"] = say_amount(req)
+        out["requested_fits"] = fits
+        out["emi_for_requested_say"] = f"about Rs {inr(_emi(req, mid, months))} per month at about {mid}% for {months} months"
+        out["say_this"] = ((f"Yes: {say_amount(req).split(' (')[0]} fits within the indicative eligibility. "
+                            f"EMI would be {out['emi_for_requested_say']}. ") if fits else
+                           (f"{say_amount(req).split(' (')[0]} is above the indicative eligibility of "
+                            f"{out['max_eligible_say'].split(' (')[0]}; suggest a lower amount, a longer tenure or a "
+                            f"co-applicant. ")) + "Final amount and rate are decided by the lender."
+    else:
+        out["say_this"] = (f"Indicatively eligible up to {out['max_eligible_say'].split(' (')[0]} at "
+                           f"{out['rate_range_say']}. Final amount and rate are decided by the lender.")
+    screen = credit_screen(args)
+    if screen["decision"] != "clear":
+        out["credit_screen"] = screen
+        if screen["decision"] == "likely_decline":
+            out["say_this"] = ("Based on the credit history shared, most lenders would decline this right now: "
+                               + "; ".join(screen["reasons"]) + ". " + screen["advice"])
+        else:
+            out["say_this"] += " Note: " + "; ".join(screen["reasons"]) + ". " + screen["advice"]
+    notes = []
+    if capped and product == "vehicle_loan":
+        notes.append("Vehicle loans are limited by the vehicle's on-road price (usually 85-100% funded).")
+    if product == "gold_loan":
+        out["max_eligible_say"] = "depends on gold weight and purity"
+        out["say_this"] = "Gold loan amount is about 75 to 85 percent of the gold's value, depending on loan size (RBI caps)."
+    if product in ("home_loan", "loan_against_property"):
+        notes.append("Also limited by property value (home loan 75-90% LTV, LAP about 50-70%).")
+    if band == "below_650" and product in ("personal_loan", "business_loan"):
+        notes.append("Credit score below 650 makes unsecured approval difficult; a secured loan may work better.")
+    if notes:
+        out["notes"] = " ".join(notes)
     return out
 
 CONVERTED = {"lead_shared", "meeting_booked", "will_log_files_this_week"}
@@ -342,10 +457,21 @@ def _execute(crm: CRM, call: dict, name: str, args: dict[str, Any]) -> tuple[dic
 
     if name == "check_indicative_eligibility":
         res = eligibility(args)
-        amt = res.get("indicative_max_amount")
-        ev.append({"type": "crm", "text": f"Eligibility check ({args.get('product')}): "
-                   + (f"up to Rs {amt:,}" if amt else "depends on collateral") + f", {res['indicative_rate_range']}"})
+        ev.append({"type": "crm", "text": f"Eligibility check ({str(args.get('product')).replace('_', ' ')}): "
+                   f"{res['say_this']}"})
         call.setdefault("eligibility", []).append({"args": args, "result": res})
+        return res, ev
+
+    if name == "calculate_emi":
+        p_, r_, n_ = float(args.get("amount") or 0), float(args.get("annual_rate") or 0), int(args.get("tenure_months") or 0)
+        if p_ <= 0 or r_ <= 0 or n_ <= 0:
+            return {"error": "Need amount, rate and tenure"}, ev
+        emi = _emi(p_, r_, n_); total = emi * n_
+        res = {"emi_say": f"Rs {inr(emi)} per month", "total_interest_say": say_amount(total - p_),
+               "total_payable_say": say_amount(total),
+               "say_this": f"For {say_amount(p_).split(' (')[0]} at {r_}% for {n_} months, the EMI is about Rs {inr(emi)} "
+                           f"a month; total interest about {say_amount(total - p_).split(' (')[0]}."}
+        ev.append({"type": "crm", "text": "EMI: " + res["say_this"]})
         return res, ev
 
     if name == "create_customer_lead":
@@ -363,7 +489,7 @@ def _execute(crm: CRM, call: dict, name: str, args: dict[str, Any]) -> tuple[dic
             ev.append({"type": "whatsapp", "message": msg})
         amt = args.get("amount") or 0
         ev.append({"type": "crm", "text": f"Loan lead {lid}: {args.get('customer_name')} - "
-                   f"{str(args.get('product')).replace('_', ' ')} Rs {int(amt):,}", "record": rec})
+                   f"{str(args.get('product')).replace('_', ' ')} {say_amount(amt).split(' (')[0]}", "record": rec})
         crm.log("crm", f"Loan lead {lid} created for {args.get('customer_name')}", cid)
         call["converted"] = True if call["mode"] == "sales" else call.get("converted", False)
         return {"created": True, "lead_id": lid, "whatsapp": "Document checklist and upload link sent",
